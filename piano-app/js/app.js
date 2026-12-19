@@ -356,7 +356,13 @@ async function ensureMic() {
   } catch (err) {
     $('micState').textContent = 'no mic';
     $('micState').className = 'pill err';
-    toast('Microphone not available — tap the on-screen keys instead, or allow mic access in Settings.', 4500);
+    if (!/github\.io$/.test(location.hostname)) {
+      // embedded preview (e.g. a Claude artifact) can't use the mic: point to the full app
+      $('micState').innerHTML = '<a href="https://morcov-glitch.github.io/Claude/" target="_blank" rel="noopener" style="color:inherit">open full app for mic ↗</a>';
+      toast('This preview can\'t use the microphone — open the full app (link at top right), or tap the on-screen keys.', 6000);
+    } else {
+      toast('Microphone not available — tap the on-screen keys instead, or allow mic access in Settings.', 4500);
+    }
     return false;
   }
 }
