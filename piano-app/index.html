@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>PianoNest</title>
+<meta name="theme-color" content="#12141c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PianoNest">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ============================ LIBRARY ============================ -->
+<section id="library" class="screen active">
+  <header class="topbar">
+    <div class="brand"><span class="logo">♪</span> PianoNest</div>
+    <div class="actions">
+      <button id="btnMicTest" class="ghost">🎤 Mic test</button>
+      <label class="btn primary" for="midiInput">＋ Import MIDI</label>
+      <input id="midiInput" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" multiple hidden>
+    </div>
+  </header>
+  <main>
+    <div id="filterBar" class="seg">
+      <button data-filter="all" class="on">All songs</button>
+      <button data-filter="builtin">Built-in</button>
+      <button data-filter="midi">My imports</button>
+    </div>
+    <div id="songGrid" class="grid"></div>
+    <p class="hint">Tip: find MIDI files of your favourite songs (look for "piano" or "easy piano" versions), save them to Files, then tap <b>Import MIDI</b>.</p>
+  </main>
+</section>
+
+<!-- ============================ PRACTICE ============================ -->
+<section id="practice" class="screen">
+  <header class="topbar compact">
+    <button id="btnBack" class="ghost">‹ Songs</button>
+    <div class="title-wrap"><div id="songTitle" class="song-title"></div><div id="songSub" class="song-sub"></div></div>
+    <div class="actions">
+      <div class="meter" title="Microphone level"><div id="micLevel"></div></div>
+      <span id="micState" class="pill">mic off</span>
+    </div>
+  </header>
+
+  <div class="controls">
+    <div class="seg" id="handSeg">
+      <button data-hand="L">Left</button>
+      <button data-hand="B" class="on">Both</button>
+      <button data-hand="R">Right</button>
+    </div>
+    <div class="seg" id="viewSeg">
+      <button data-view="fall" class="on">Falling notes</button>
+      <button data-view="sheet">Sheet</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="optWait" checked><span>Wait for me</span></label>
+    <label class="toggle"><input type="checkbox" id="optAccomp"><span>Play other hand</span></label>
+    <label class="toggle"><input type="checkbox" id="optNames" checked><span>Note names</span></label>
+    <label class="tempo">Tempo <input type="range" id="optTempo" min="30" max="120" step="5" value="70"><b id="tempoVal">70%</b></label>
+  </div>
+
+  <div id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="feedback" class="feedback"></div>
+    <div id="countdown" class="countdown"></div>
+  </div>
+
+  <footer class="transport">
+    <div class="progress"><div id="progressBar"></div></div>
+    <div class="row">
+      <button id="btnRestart" class="ghost">⟲ Restart</button>
+      <button id="btnPlay" class="primary big">▶ Play</button>
+      <button id="btnListen" class="ghost">🔊 Listen</button>
+      <div class="score"><span id="scoreText">0 / 0</span><span id="streakText"></span></div>
+    </div>
+  </footer>
+</section>
+
+<!-- ============================ RESULTS ============================ -->
+<div id="results" class="modal">
+  <div class="card">
+    <div id="resStars" class="stars big"></div>
+    <h2 id="resTitle">Well done!</h2>
+    <p id="resDetail"></p>
+    <div class="row">
+      <button id="resAgain" class="primary">Play again</button>
+      <button id="resBack" class="ghost">Back to songs</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ MIC TEST ============================ -->
+<div id="micModal" class="modal">
+  <div class="card wide">
+    <h2>Microphone test</h2>
+    <p class="muted">Place the iPad on the music stand, play single notes and chords. The notes the app hears appear below. Adjust sensitivity until single notes are reliable and silence shows nothing.</p>
+    <div class="mic-big">
+      <div class="meter big"><div id="micLevel2"></div></div>
+      <div id="heard" class="heard">–</div>
+      <div id="onsetDot" class="onset-dot"></div>
+    </div>
+    <label class="tempo">Sensitivity <input type="range" id="optSens" min="0.5" max="2" step="0.1" value="1"><b id="sensVal">1.0</b></label>
+    <canvas id="micKeys" height="90"></canvas>
+    <div class="row">
+      <button id="micClose" class="primary">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

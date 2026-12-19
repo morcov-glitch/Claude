@@ -1,0 +1,273 @@
+// Canvas rendering: keyboard, falling notes, scrolling grand staff.
+
+const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const IS_BLACK = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
+export const isBlack = (m) => IS_BLACK[((m % 12) + 12) % 12] === 1;
+export const noteName = (m, withOct = false) =>
+  NAMES[((m % 12) + 12) % 12] + (withOct ? (Math.floor(m / 12) - 1) : '');
+
+export const COLORS = {
+  bg: '#12141c',
+  R: '#3fb4ff',
+  L: '#ffa53f',
+  hit: '#46e08a',
+  miss: '#ff5a6e',
+  grid: 'rgba(255,255,255,0.06)',
+  bar: 'rgba(255,255,255,0.14)',
+  text: '#e8ecf4',
+  dim: '#8a93a8',
+};
+
+// ---------------------------------------------------------------- keyboard geometry
+export function keyboardRange(notes) {
+  let lo = 60, hi = 71;
+  if (notes.length) {
+    lo = Math.min(...notes.map(n => n.m));
+    hi = Math.max(...notes.map(n => n.m));
+  }
+  lo = Math.floor(lo / 12) * 12;        // down to C
+  hi = Math.ceil((hi + 1) / 12) * 12 - 1; // up to B
+  while (hi - lo < 35) { if (lo > 24) lo -= 12; if (hi - lo < 35) hi += 12; }
+  return [Math.max(21, lo), Math.min(108, hi)];
+}
+
+export function keyLayout(lo, hi, x0, width) {
+  const whites = [];
+  for (let m = lo; m <= hi; m++) if (!isBlack(m)) whites.push(m);
+  const ww = width / whites.length;
+  const keys = new Map();
+  whites.forEach((m, i) => keys.set(m, { x: x0 + i * ww, w: ww, black: false }));
+  for (let m = lo; m <= hi; m++) {
+    if (!isBlack(m)) continue;
+    const left = keys.get(m - 1);
+    if (!left) continue;
+    const bw = ww * 0.6;
+    keys.set(m, { x: left.x + ww - bw / 2, w: bw, black: true });
+  }
+  return { keys, ww, lo, hi };
+}
+
+function roundRect(g, x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+// state: { target: Map(m -> hand), flash: Map(m -> {color, until}), showNames }
+export function drawKeyboard(g, layout, y, h, state, now) {
+  const { keys } = layout;
+  const colorFor = (m) => {
+    const f = state.flash.get(m);
+    if (f && f.until > now) return f.color;
+    const t = state.target.get(m);
+    if (t) return COLORS[t];
+    return null;
+  };
+  // whites
+  for (const [m, k] of keys) {
+    if (k.black) continue;
+    const c = colorFor(m);
+    g.fillStyle = c || '#f4f5f8';
+    roundRect(g, k.x + 1, y, k.w - 2, h, 5);
+    g.fill();
+    if (state.showNames || m % 12 === 0) {
+      g.fillStyle = c ? '#0b0d12' : '#9aa1b2';
+      g.font = `${Math.max(9, Math.min(14, k.w * 0.38))}px -apple-system, system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.fillText(state.showNames ? noteName(m) + (m % 12 === 0 ? Math.floor(m / 12) - 1 : '') : 'C' + (Math.floor(m / 12) - 1),
+        k.x + k.w / 2, y + h - 8);
+    }
+  }
+  // blacks
+  for (const [m, k] of keys) {
+    if (!k.black) continue;
+    const c = colorFor(m);
+    g.fillStyle = c || '#1d2029';
+    roundRect(g, k.x, y - 2, k.w, h * 0.62, 4);
+    g.fill();
+    if (c && state.showNames) {
+      g.fillStyle = '#0b0d12';
+      g.font = `${Math.max(8, k.w * 0.45)}px -apple-system, system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.fillText(noteName(m), k.x + k.w / 2, y + h * 0.62 - 8);
+    }
+  }
+  // top shadow line
+  g.fillStyle = '#d23a52';
+  g.fillRect(layout.keys.get(layout.lo).x, y - 4, layout.ww * [...keys.values()].filter(k => !k.black).length, 3);
+}
+
+// ---------------------------------------------------------------- falling notes
+// view: { songTime, pxPerSec, hitY, activeHands:Set, noteState: Map(noteIdx -> 'hit'|'miss'), showNames, song }
+export function drawFalling(g, W, H, layout, view) {
+  const { songTime, pxPerSec, hitY, song } = view;
+  g.fillStyle = COLORS.bg;
+  g.fillRect(0, 0, W, H);
+  // octave guide lines
+  for (const [m, k] of layout.keys) {
+    if (m % 12 === 0 || m % 12 === 5) {
+      g.fillStyle = m % 12 === 0 ? 'rgba(255,255,255,0.09)' : COLORS.grid;
+      g.fillRect(k.x, 0, 1, hitY);
+    }
+  }
+  // bar lines
+  if (song.beatSec) {
+    const barSec = song.beatSec * song.beatsPerBar;
+    const startBar = Math.floor((songTime - song.pickupSec) / barSec) - 1;
+    for (let b = startBar; ; b++) {
+      const t = song.pickupSec + b * barSec;
+      const y = hitY - (t - songTime) * pxPerSec;
+      if (y < 0) break;
+      if (y > hitY || t < 0) continue;
+      g.fillStyle = COLORS.bar;
+      g.fillRect(0, y, W, 1);
+    }
+  }
+  // notes
+  const horizon = hitY / pxPerSec;
+  song.notes.forEach((n, i) => {
+    if (n.t > songTime + horizon + 0.2 || n.t + n.d < songTime - 0.5) return;
+    const k = layout.keys.get(n.m);
+    if (!k) return;
+    const y1 = hitY - (n.t - songTime) * pxPerSec;
+    const y0 = hitY - (n.t + n.d - songTime) * pxPerSec;
+    const active = view.activeHands.has(n.h);
+    const st = view.noteState.get(i);
+    let color = COLORS[n.h];
+    if (st === 'hit') color = COLORS.hit;
+    else if (st === 'miss') color = COLORS.miss;
+    g.globalAlpha = active ? 1 : 0.28;
+    g.fillStyle = color;
+    const pad = k.black ? 1 : 3;
+    roundRect(g, k.x + pad, y0, k.w - pad * 2, Math.max(8, y1 - y0), 6);
+    g.fill();
+    if (active && (view.showNames) && y1 - y0 > 18) {
+      g.fillStyle = '#0b0d12';
+      g.font = `bold ${Math.max(9, Math.min(15, k.w * 0.5))}px -apple-system, system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.fillText(noteName(n.m), k.x + k.w / 2, y1 - 6);
+    }
+    g.globalAlpha = 1;
+  });
+  // hit line
+  g.fillStyle = 'rgba(255,255,255,0.35)';
+  g.fillRect(0, hitY - 1, W, 2);
+}
+
+// ---------------------------------------------------------------- sheet music
+const STEP = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]; // diatonic step for each pitch class (sharps)
+const diatonic = (m) => (Math.floor(m / 12) - 1) * 7 + STEP[((m % 12) + 12) % 12];
+const TREBLE_BOTTOM = diatonic(64); // E4
+const BASS_BOTTOM = diatonic(43);   // G2
+
+export function drawSheet(g, W, H, view) {
+  const { songTime, song } = view;
+  g.fillStyle = '#faf8f2';
+  g.fillRect(0, 0, W, H);
+  const sp = Math.min(20, H / 17);   // staff line spacing
+  const half = sp / 2;
+  const trebleBottomY = H / 2 - 1.75 * sp; // centres the grand staff vertically
+  const bassTopY = trebleBottomY + sp * 3.5;
+  const bassBottomY = bassTopY + sp * 4;
+  const x0 = 70;
+  const playX = Math.max(180, W * 0.28);
+  const pxPerSec = view.sheetPxPerSec;
+
+  const yFor = (m) => {
+    const d = diatonic(m);
+    return m >= 60 ? trebleBottomY - (d - TREBLE_BOTTOM) * half : bassBottomY - (d - BASS_BOTTOM) * half;
+  };
+
+  // staff lines
+  g.strokeStyle = '#2a2a2a';
+  g.lineWidth = 1.2;
+  for (let i = 0; i < 5; i++) {
+    for (const base of [trebleBottomY, bassBottomY]) {
+      g.beginPath(); g.moveTo(10, base - i * sp); g.lineTo(W - 10, base - i * sp); g.stroke();
+    }
+  }
+  g.beginPath(); g.moveTo(10, trebleBottomY - 4 * sp); g.lineTo(10, bassBottomY); g.stroke();
+  // clefs
+  g.fillStyle = '#1a1a1a';
+  g.textAlign = 'left';
+  g.font = `${sp * 6.2}px "Apple Symbols","Noto Music","Segoe UI Symbol",serif`;
+  g.fillText('𝄞', 14, trebleBottomY + sp * 1.1);
+  g.font = `${sp * 3.4}px "Apple Symbols","Noto Music","Segoe UI Symbol",serif`;
+  g.fillText('𝄢', 16, bassBottomY - sp * 0.9);
+
+  g.save();
+  g.beginPath(); g.rect(x0, 0, W - x0, H); g.clip();
+
+  // bar lines
+  if (song.beatSec) {
+    const barSec = song.beatSec * song.beatsPerBar;
+    const startBar = Math.floor((songTime - song.pickupSec - (playX - x0) / pxPerSec) / barSec);
+    for (let b = startBar; ; b++) {
+      const t = song.pickupSec + b * barSec;
+      const x = playX + (t - songTime) * pxPerSec - 12;
+      if (x > W) break;
+      if (t < 0 || x < x0) continue;
+      g.strokeStyle = '#555';
+      g.beginPath(); g.moveTo(x, trebleBottomY - 4 * sp); g.lineTo(x, bassBottomY); g.stroke();
+    }
+  }
+
+  // playhead
+  g.fillStyle = 'rgba(63,180,255,0.18)';
+  g.fillRect(playX - 14, trebleBottomY - 7 * sp, 28, bassBottomY - trebleBottomY + 10 * sp);
+
+  song.notes.forEach((n, i) => {
+    const x = playX + (n.t - songTime) * pxPerSec;
+    const len = n.d * pxPerSec;
+    if (x + len < x0 - 20 || x > W + 20) return;
+    const y = yFor(n.m);
+    const active = view.activeHands.has(n.h);
+    const st = view.noteState.get(i);
+    let color = n.h === 'R' ? '#1673b8' : '#c46a0a';
+    if (st === 'hit') color = '#1f9d55';
+    else if (st === 'miss') color = '#d0243c';
+    g.globalAlpha = active ? 1 : 0.3;
+    // ledger lines
+    const d = diatonic(n.m);
+    g.strokeStyle = '#2a2a2a'; g.lineWidth = 1.2;
+    const ledgers = [];
+    if (n.m >= 60) {
+      for (let k = TREBLE_BOTTOM - 2; k >= d; k -= 2) ledgers.push(k);
+      for (let k = TREBLE_BOTTOM + 10; k <= d; k += 2) ledgers.push(k);
+    } else {
+      for (let k = BASS_BOTTOM - 2; k >= d; k -= 2) ledgers.push(k);
+      for (let k = BASS_BOTTOM + 10; k <= d; k += 2) ledgers.push(k);
+    }
+    for (const k of ledgers) {
+      const ly = n.m >= 60 ? trebleBottomY - (k - TREBLE_BOTTOM) * half : bassBottomY - (k - BASS_BOTTOM) * half;
+      g.beginPath(); g.moveTo(x - half * 1.9, ly); g.lineTo(x + half * 1.9, ly); g.stroke();
+    }
+    // duration tail
+    g.fillStyle = color;
+    g.globalAlpha *= 0.25;
+    g.fillRect(x, y - half * 0.45, Math.max(0, len - half), half * 0.9);
+    g.globalAlpha = active ? 1 : 0.3;
+    // note head
+    g.beginPath();
+    g.ellipse(x, y, half * 1.25, half * 0.88, -0.35, 0, Math.PI * 2);
+    g.fill();
+    if (isBlack(n.m)) {
+      g.font = `${sp * 1.5}px serif`;
+      g.textAlign = 'right';
+      g.fillText('♯', x - half * 1.5, y + half * 0.9);
+    }
+    if (view.showNames && active) {
+      g.font = `bold ${sp * 0.9}px -apple-system, system-ui, sans-serif`;
+      g.textAlign = 'center';
+      const above = n.m >= 60 ? y - sp * 1.2 : y + sp * 1.7;
+      g.fillText(noteName(n.m), x, above);
+    }
+    g.globalAlpha = 1;
+  });
+  g.restore();
+}
