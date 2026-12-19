@@ -1,8 +1,8 @@
 // Offline cache for the app shell. Bump VERSION when files change.
-const VERSION = 'pianonest-v1';
+const VERSION = 'pianonest-v2';
 const FILES = [
   './', './index.html', './styles.css', './manifest.webmanifest',
-  './js/app.js', './js/audio.js', './js/midi.js', './js/render.js', './js/songs.js',
+  './js/app.js', './js/audio.js', './js/midi.js', './js/render.js', './js/songs.js', './js/fx.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {

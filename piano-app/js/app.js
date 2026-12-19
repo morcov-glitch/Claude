@@ -2,10 +2,13 @@ import { BUILTIN_SONGS, compileBuiltin } from './songs.js';
 import { parseMidi } from './midi.js';
 import { Synth, Listener, getCtx } from './audio.js';
 import { keyboardRange, keyLayout, drawKeyboard, drawFalling, drawSheet, noteName, COLORS } from './render.js';
+import { Sfx, Fx } from './fx.js';
 
 const $ = (id) => document.getElementById(id);
 const synth = new Synth();
 const listener = new Listener();
+const sfx = new Sfx();
+const fx = new Fx(document.getElementById('fxOverlay'));
 
 // ---------------------------------------------------------------- storage
 const LS = {
@@ -15,10 +18,53 @@ const LS = {
 let imported = LS.get('pn.songs', []);
 let progress = LS.get('pn.progress', {});
 const settings = Object.assign(
-  { hands: 'B', view: 'fall', wait: true, accomp: false, names: true, tempo: 70, sens: 1 },
+  { hands: 'B', view: 'fall', wait: true, accomp: false, names: true, tempo: 70, sens: 1, sfx: true },
   LS.get('pn.settings', {}));
 const saveSettings = () => LS.set('pn.settings', settings);
 listener.sensitivity = settings.sens;
+sfx.enabled = settings.sfx;
+
+// ---------------------------------------------------------------- fun helpers
+const rand = (a) => a[Math.floor(Math.random() * a.length)];
+function restartAnim(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function mascot(id, mood, ms = 1200) {
+  const el = $(id); if (!el) return;
+  el.classList.remove('happy', 'cheer', 'sad', 'sing');
+  void el.offsetWidth;
+  if (mood) el.classList.add(mood);
+  clearTimeout(el._t);
+  if (mood && ms) el._t = setTimeout(() => el.classList.remove(mood), ms);
+}
+function say(id, text, ms = 1600) {
+  const b = $(id); if (!b) return;
+  b.textContent = text;
+  b.classList.add('show');
+  restartAnim(b, 'go');
+  clearTimeout(b._t);
+  if (ms) b._t = setTimeout(() => b.classList.remove('show'), ms);
+}
+function syncSfxButtons() {
+  document.querySelectorAll('.sfx-toggle').forEach(b => { b.textContent = settings.sfx ? '🔊' : '🔇'; });
+}
+document.querySelectorAll('.sfx-toggle').forEach(b => b.addEventListener('click', (e) => {
+  e.stopPropagation();
+  settings.sfx = !settings.sfx; sfx.enabled = settings.sfx; saveSettings(); syncSfxButtons();
+  if (settings.sfx) sfx.toggle(true);
+}));
+syncSfxButtons();
+// every tap: a cute click, and some sparkles in the menus
+document.addEventListener('pointerdown', (e) => {
+  getCtx();
+  const el = e.target.closest('button, .btn, .song-card, label.toggle, .seg');
+  if (el && !el.classList.contains('sfx-toggle')) {
+    if (el.matches('label.toggle')) sfx.toggle(!el.querySelector('input').checked);
+    else if (el.classList.contains('song-card')) sfx.pop();
+    else sfx.tap();
+  }
+  if ($('library').classList.contains('active') || e.target.closest('.modal')) {
+    fx.burst(e.clientX, e.clientY, { color: rand(['#3fb4ff', '#ffa53f', '#ff6fa5', '#b48cff', '#46e08a']), count: 7, speed: 160, kinds: ['spark', 'star'] });
+  }
+}, true);
 
 const allSongs = () => [...BUILTIN_SONGS.map(compileBuiltin), ...imported];
 
@@ -31,8 +77,11 @@ function toast(msg, ms = 2600) {
 }
 
 function starsHtml(n) {
-  return '<span class="stars">' + [1, 2, 3].map(i => i <= n ? '★' : '<span class="off">★</span>').join('') + '</span>';
+  return '<span class="stars">' + [1, 2, 3].map(i => i <= n ? '<span class="gold">★</span>' : '<span class="off">★</span>').join('') + '</span>';
 }
+const EMOJI = { 'scale-c': '🎹', 'ode-to-joy': '🎉', twinkle: '⭐', 'jingle-bells': '🔔', saints: '🎺', lullaby: '🌙', 'minuet-g': '💃', 'fur-elise': '🌸' };
+const ACCENTS = ['#3fb4ff', '#ffa53f', '#ff6fa5', '#b48cff', '#46e08a', '#ffd23f'];
+const GREETINGS = ['Hi! Ready to play?', 'Pick a song! 🎶', "Let's make music!", 'Practice makes perfect ✨', 'I love this one!', 'Tweet tweet! 🐦'];
 
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
@@ -51,8 +100,12 @@ function renderLibrary() {
     const p = progress[s.id] || {};
     const card = document.createElement('div');
     card.className = 'song-card';
+    const idx = grid.children.length;
+    card.style.setProperty('--i', idx);
+    card.style.setProperty('--accent-c', ACCENTS[idx % ACCENTS.length]);
     const dur = s.notes.length ? Math.round(Math.max(...s.notes.map(n => n.t + n.d))) : 0;
     card.innerHTML = `
+      <span class="emoji">${EMOJI[s.id] || '🎵'}</span>
       <h3></h3><div class="by"></div>
       <div class="meta">${starsHtml(p.stars || 0)}
         <span><span class="tag">${s.source === 'midi' ? 'MIDI' : 'built-in'}</span> ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}</span>
@@ -65,6 +118,7 @@ function renderLibrary() {
       del.onclick = (e) => {
         e.stopPropagation();
         if (!confirm(`Delete "${s.title}"?`)) return;
+        sfx.boop();
         imported = imported.filter(x => x.id !== s.id);
         LS.set('pn.songs', imported);
         renderLibrary();
@@ -74,7 +128,36 @@ function renderLibrary() {
     card.onclick = () => openSong(s);
     grid.appendChild(card);
   }
+  // hero: total stars + greeting
+  const all = allSongs();
+  const got = all.reduce((a, x) => a + ((progress[x.id] || {}).stars || 0), 0);
+  $('totalStars').textContent = `★ ${got} / ${all.length * 3}`;
+  const plays = Object.values(progress).reduce((a, x) => a + (x.plays || 0), 0);
+  $('totalSub').textContent = plays ? `${plays} practice session${plays > 1 ? 's' : ''}` : 'Collect them all!';
+  $('libBubble').textContent = rand(GREETINGS);
+  restartAnim($('libBubble'), 'go');
 }
+$('libMascot').addEventListener('click', () => {
+  sfx.hello(); mascot('libMascot', 'happy', 600);
+  const r = $('libMascot').getBoundingClientRect();
+  fx.hearts(r.left + r.width / 2, r.top + 10, 4);
+  $('libBubble').textContent = rand(GREETINGS);
+  restartAnim($('libBubble'), 'go');
+});
+// floating background notes
+(() => {
+  const box = document.querySelector('.bg-notes');
+  for (let i = 0; i < 16; i++) {
+    const sp = document.createElement('span');
+    sp.textContent = rand(['♪', '♫', '♩', '♬', '★']);
+    sp.style.left = (Math.random() * 100) + '%';
+    sp.style.color = rand(ACCENTS);
+    sp.style.fontSize = (18 + Math.random() * 26) + 'px';
+    sp.style.animationDuration = (12 + Math.random() * 14) + 's';
+    sp.style.animationDelay = (-Math.random() * 20) + 's';
+    box.appendChild(sp);
+  }
+})();
 
 $('filterBar').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -93,11 +176,15 @@ $('midiInput').addEventListener('change', async (e) => {
       ok++;
     } catch (err) {
       toast(`Could not import ${file.name}: ${err.message}`, 4000);
+      sfx.boop(); mascot('libMascot', 'sad', 1400);
     }
   }
   if (ok) {
     if (!LS.set('pn.songs', imported)) toast('Storage is full — delete some imports.');
-    else toast(`Imported ${ok} song${ok > 1 ? 's' : ''}`);
+    else {
+      toast(`Imported ${ok} song${ok > 1 ? 's' : ''} 🎉`);
+      sfx.success(); fx.confetti(60); mascot('libMascot', 'cheer', 1000);
+    }
     filter = 'all';
     renderLibrary();
   }
@@ -108,7 +195,7 @@ $('midiInput').addEventListener('change', async (e) => {
 const canvas = $('canvas');
 const g = canvas.getContext('2d');
 let W = 0, H = 0, DPR = 1;
-let song = null, layout = null, chords = [], noteState = new Map();
+let song = null, layout = null, chords = [], noteState = new Map(), hitAt = new Map();
 let kbRect = { y: 0, h: 0 };
 const kbState = { target: new Map(), flash: new Map(), showNames: true };
 const rt = {}; // runtime
@@ -151,9 +238,11 @@ function resetRun() {
     chordIdx: 0, chordOpenReal: 0, waiting: false, waitStart: 0,
     consumedOnset: -1, seenOnset: -1, seen: new Set(),
     hits: 0, misses: 0, clean: 0, streak: 0, bestStreak: 0,
-    accIdx: 0, finished: false, started: false,
+    accIdx: 0, finished: false, started: false, lastCount: null, goUntil: 0, hinted: -1,
   });
   noteState = new Map();
+  hitAt = new Map();
+  $('playMascot').classList.remove('sing');
   kbState.flash.clear();
   buildChords();
   updateHud();
@@ -170,6 +259,8 @@ function openSong(s) {
   rt.mg = 0;
   syncControls();
   showScreen('practice');
+  sfx.whoosh(); sfx.open();
+  setTimeout(() => { mascot('playMascot', 'happy', 600); say('playBubble', rand(["Let's go!", 'You got this!', 'Ready? 🎵', 'Ooh, I like this one!']), 1800); }, 350);
   resize();
   resetRun();
   rt.mg = minGap();
@@ -203,6 +294,8 @@ $('optTempo').oninput = (e) => { settings.tempo = +e.target.value; $('tempoVal')
 $('btnBack').onclick = () => {
   stopPlayback();
   loop.stop();
+  sfx.safeMode = false;
+  sfx.whoosh();
   renderLibrary();
   showScreen('library');
 };
@@ -218,6 +311,7 @@ $('btnPlay').onclick = async () => {
   rt.started = true;
   rt.chordOpenReal = performance.now() / 1000;
   $('btnPlay').textContent = '❚❚ Pause';
+  mascot('playMascot', 'happy', 600);
 };
 
 $('btnListen').onclick = () => {
@@ -226,6 +320,8 @@ $('btnListen').onclick = () => {
   resetRun();
   rt.listen = true;
   rt.playing = true;
+  $('playMascot').classList.add('sing');
+  say('playBubble', 'La la la~ ♪', 1500);
   $('btnListen').textContent = '■ Stop';
   $('btnPlay').textContent = '▶ Play';
 };
@@ -267,7 +363,9 @@ canvas.addEventListener('pointerdown', (e) => {
   const now = performance.now() / 1000;
   virtual.onset = now;
   virtual.notes.set(hitKey, now + 0.35);
-  if (!kbState.target.has(hitKey)) kbState.flash.set(hitKey, { color: '#8a93a8', until: now + 0.2 });
+  if (!kbState.target.has(hitKey)) kbState.flash.set(hitKey, { color: '#b48cff', until: now + 0.2 });
+  const kk = layout.keys.get(hitKey);
+  fx.burst(r.left + kk.x + kk.w / 2, r.top + kbRect.y, { color: '#b48cff', count: 6, speed: 140 });
 });
 
 // ---------------------------------------------------------------- main loop
@@ -296,25 +394,58 @@ const loop = {
 function showFeedback(text, color) {
   const f = $('feedback');
   f.textContent = text; f.style.color = color;
-  f.classList.add('show');
-  clearTimeout(showFeedback._t);
-  showFeedback._t = setTimeout(() => f.classList.remove('show'), 550);
+  restartAnim(f, 'show');
+}
+
+// page coordinates where a note "lands" (for particles)
+function notePoint(m) {
+  const r = canvas.getBoundingClientRect();
+  const k = layout.keys.get(m);
+  if (settings.view === 'sheet' && rt.sheetGeom) return { x: r.left + rt.sheetGeom.playX, y: r.top + rt.sheetGeom.yFor(m) };
+  return { x: r.left + (k ? k.x + k.w / 2 : W / 2), y: r.top + kbRect.y - 8 };
+}
+const MILESTONES = { 5: 'Nice streak!', 10: 'On fire! 🔥', 15: 'Amazing!', 20: 'Superstar! ⭐', 30: 'Unstoppable!', 50: 'LEGEND! 👑' };
+const CHEERS = ['Nice!', 'Yay!', 'Great!', 'Sweet!', 'Cool!', 'Wow!'];
+
+function hitEffects(c, now, label) {
+  let top = null;
+  for (const m of c.ms) {
+    const p = notePoint(m);
+    fx.burst(p.x, p.y, { color: COLORS.hit, count: 10 + Math.min(rt.streak, 20), speed: 220 + Math.min(rt.streak, 30) * 6,
+      kinds: rt.streak >= 5 ? ['spark', 'star', 'note'] : ['spark', 'star'], up: 120 });
+    fx.ring(p.x, p.y, COLORS.hit, 34);
+    if (!top || p.y < top.y) top = p;
+  }
+  if (label) fx.text(top.x, top.y - 40, label, label === 'Perfect!' ? COLORS.hit : '#ffffff', 26);
+  sfx.hit(rt.streak - 1);
+  const ms = MILESTONES[rt.streak];
+  if (ms) {
+    showFeedback(`${rt.streak} in a row!`, '#ffd23f');
+    sfx.combo(Math.floor(rt.streak / 10));
+    mascot('playMascot', 'cheer', 1000);
+    say('playBubble', ms, 1600);
+    const mr = $('playMascot').getBoundingClientRect();
+    fx.hearts(mr.left + mr.width / 2, mr.top + 10, 6);
+    fx.burst(top.x, top.y, { color: '#ffd23f', count: 30, speed: 420, kinds: ['star', 'spark', 'note'], up: 200 });
+  } else if (rt.streak % 3 === 0) mascot('playMascot', 'happy', 550);
+  restartAnim($('scoreText'), 'bump');
+  if (rt.streak >= 3) restartAnim($('streakText'), 'bump');
 }
 
 function chordHit(now) {
   const c = chords[rt.chordIdx];
-  for (const i of c.idx) noteState.set(i, 'hit');
+  for (const i of c.idx) { noteState.set(i, 'hit'); hitAt.set(i, now); }
   for (const m of c.ms) kbState.flash.set(m, { color: COLORS.hit, until: now + 0.25 });
   rt.hits++; rt.streak++; rt.bestStreak = Math.max(rt.bestStreak, rt.streak);
   const tempo = settings.tempo / 100;
   if (settings.wait) {
     const waited = rt.waiting ? now - rt.waitStart : 0;
     if (waited < 1.5) rt.clean++;
-    if (rt.streak % 10 === 0) showFeedback(`${rt.streak} in a row!`, COLORS.hit);
+    hitEffects(c, now, waited < 1.5 && Math.random() < 0.35 ? rand(CHEERS) : null);
   } else {
     const off = Math.abs(rt.songTime - c.t) / tempo;
     rt.clean++;
-    showFeedback(off < 0.12 ? 'Perfect' : 'Good', off < 0.12 ? COLORS.hit : COLORS.R);
+    hitEffects(c, now, off < 0.12 ? 'Perfect!' : 'Good');
   }
   rt.consumedOnset = rt.seenOnset;
   rt.seen = new Set();
@@ -326,8 +457,13 @@ function chordHit(now) {
 function chordMiss(now) {
   const c = chords[rt.chordIdx];
   for (const i of c.idx) noteState.set(i, 'miss');
+  const lost = rt.streak;
   rt.misses++; rt.streak = 0;
-  showFeedback('Miss', COLORS.miss);
+  for (const m of c.ms) { const p = notePoint(m); fx.ring(p.x, p.y, COLORS.miss, 30); fx.text(p.x, p.y - 36, 'Oops', COLORS.miss, 22); }
+  sfx.miss();
+  restartAnim($('stage'), 'shake');
+  mascot('playMascot', 'sad', 1200);
+  if (lost >= 5) say('playBubble', 'Aww, keep going!', 1500);
   rt.chordIdx++;
   rt.chordOpenReal = now;
   rt.seen = new Set();
@@ -363,6 +499,7 @@ function frame() {
   const dt = rt.lastFrame ? Math.min(0.1, now - rt.lastFrame) : 0;
   rt.lastFrame = now;
   const tempo = settings.tempo / 100;
+  sfx.safeMode = listener.running && rt.playing && !rt.listen;
   if (listener.running && !rt.listen) listener.update(now);
   $('micLevel').style.width = (listener.running ? listener.level * 100 : 0) + '%';
 
@@ -387,6 +524,10 @@ function frame() {
       rt.accIdx++;
     }
 
+    if (!rt.listen && c && rt.waiting && now - rt.waitStart > 5 && rt.hinted !== rt.chordIdx) {
+      rt.hinted = rt.chordIdx;
+      say('playBubble', `Try ${[...c.ms].map(m => noteName(m, true)).join(' + ')}! 👇`, 2600);
+    }
     if (!rt.listen && c) {
       const earlyWindow = 0.35 * tempo; // song-seconds
       if (rt.songTime >= c.t - earlyWindow) {
@@ -406,8 +547,17 @@ function frame() {
 
   // countdown
   const cd = $('countdown');
-  if (rt.playing && rt.songTime < 0 && !rt.listen) cd.textContent = Math.ceil(-rt.songTime / tempo);
-  else cd.textContent = '';
+  let label = '';
+  if (rt.playing && !rt.listen) {
+    if (rt.songTime < 0) label = String(Math.ceil(-rt.songTime / tempo));
+    else if (rt.lastCount && rt.lastCount !== 'Go!') { label = 'Go!'; rt.goUntil = now + 0.7; }
+    else if (now < rt.goUntil) label = 'Go!';
+  }
+  if (label !== rt.lastCount) {
+    cd.innerHTML = label ? `<span>${label}</span>` : '';
+    if (label) sfx.count(label === 'Go!');
+    rt.lastCount = label;
+  }
 
   draw(now);
   updateHud();
@@ -416,7 +566,7 @@ function frame() {
 function draw(now) {
   if (!layout.keys) return;
   const view = {
-    songTime: rt.songTime, song, noteState, activeHands: activeHands(), showNames: settings.names,
+    songTime: rt.songTime, song, noteState, activeHands: activeHands(), showNames: settings.names, hitAt, now,
   };
   if (settings.view === 'fall') {
     const hitY = kbRect.y - 6;
@@ -427,12 +577,12 @@ function draw(now) {
     g.save();
     view.sheetPxPerSec = Math.max(W * 0.13, Math.min(W * 0.5, 52 / (rt.mg || 0.5)));
     g.beginPath(); g.rect(0, 0, W, kbRect.y - 8); g.clip();
-    drawSheet(g, W, kbRect.y - 8, view);
+    rt.sheetGeom = drawSheet(g, W, kbRect.y - 8, view);
     g.restore();
     g.fillStyle = COLORS.bg;
     g.fillRect(0, kbRect.y - 8, W, H - kbRect.y + 8);
   }
-  drawKeyboard(g, layout, kbRect.y, kbRect.h, kbState, now);
+  drawKeyboard(g, layout, kbRect.y, kbRect.h, kbState, now, { beams: settings.view === 'fall' ? Math.min(160, kbRect.y * 0.4) : 0 });
 }
 
 function updateHud() {
@@ -448,6 +598,7 @@ function finish() {
   rt.playing = false;
   rt.finished = true;
   if (wasListen) { stopPlayback(); return; }
+  sfx.safeMode = false;
   $('btnPlay').textContent = '▶ Play';
   const total = chords.length || 1;
   const acc = rt.clean / total;
@@ -462,13 +613,27 @@ function finish() {
   progress[song.id] = p;
   LS.set('pn.progress', progress);
 
-  $('resStars').innerHTML = [1, 2, 3].map(i => i <= capped ? '★' : '<span class="off">★</span>').join('');
+  const starEls = [...$('resStars').children];
+  starEls.forEach(el => el.classList.remove('earned'));
   $('resTitle').textContent = capped === 3 ? 'Brilliant!' : capped === 2 ? 'Great job!' : capped === 1 ? 'Nice work!' : 'Keep practising!';
   const parts = [`${Math.round(acc * 100)}% ${settings.wait ? 'played without hesitation' : 'on time'}`,
     `best streak ${rt.bestStreak}`];
   if (capped < stars) parts.push('play both hands at 100% tempo for the 3rd star');
   $('resDetail').textContent = parts.join(' · ');
   $('results').classList.add('show');
+  restartAnim($('resTitle'), 'bounce');
+  mascot('resMascot', capped >= 2 ? 'cheer' : capped === 1 ? 'happy' : 'sad', 1400);
+  sfx.fanfare(capped);
+  for (let i = 0; i < capped; i++) {
+    setTimeout(() => {
+      const el = starEls[i];
+      el.classList.add('earned');
+      sfx.star(i);
+      const r = el.getBoundingClientRect();
+      fx.burst(r.left + r.width / 2, r.top + r.height / 2, { color: '#ffd23f', count: 18, speed: 260, kinds: ['star', 'spark'] });
+    }, 650 + i * 420);
+  }
+  if (capped >= 1) setTimeout(() => fx.confetti(capped === 3 ? 220 : capped === 2 ? 120 : 50), 600);
 }
 
 $('resAgain').onclick = () => { $('results').classList.remove('show'); resetRun(); };
@@ -519,4 +684,4 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // test hook
-window.__pn = { rt, get chords() { return chords; }, listener, settings };
+window.__pn = { rt, get chords() { return chords; }, listener, settings, sfx, fx };

@@ -136,7 +136,13 @@ export class Listener {
     const k = 3.2 / this.sensitivity;
     const minFlux = 2.0 / this.sensitivity;
     const minRms = 0.004 / this.sensitivity;
-    const isOnset = flux > this.fluxMean + k * std && flux > minFlux && rms > minRms &&
+    // a real attack makes the signal louder: ignore spectral changes while the
+    // level falls (e.g. a key-release click or a note being cut off)
+    this.rmsHist = this.rmsHist || [];
+    this.rmsHist.push(rms);
+    if (this.rmsHist.length > 6) this.rmsHist.shift();
+    const rising = rms > Math.min(...this.rmsHist) * 1.08;
+    const isOnset = flux > this.fluxMean + k * std && flux > minFlux && rms > minRms && rising &&
                     nowSec - this.lastOnset > 0.07;
     if (isOnset) {
       this.lastOnset = nowSec;

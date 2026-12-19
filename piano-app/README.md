@@ -13,6 +13,12 @@ No subscription, no account, and it works offline once it's installed.
 - **Import MIDI**: add your own songs as `.mid` files. Hands are assigned per track, or split at middle C.
 - **Mic test** screen with a sensitivity slider, for tuning to your piano and room.
 - Tap the on-screen keys if no microphone is available.
+- **Playful feedback**: Nesty the bird mascot reacts to your playing. There are particle bursts and
+  pop-ups on every hit, streak milestones, glowing light beams over the next keys, a 3-2-1-Go countdown,
+  and confetti with star animations at the end.
+- **Cute sound effects** (all synthesized, no audio files), with an on/off button. While the mic is
+  listening, effects play only above ~5.6 kHz, which the note detector ignores, so they can't
+  register as piano notes.
 
 ## Install on the iPad
 1. Host the folder over HTTPS (the microphone only works on HTTPS). With GitHub Pages:
@@ -36,5 +42,5 @@ No subscription, no account, and it works offline once it's installed.
 ## Files
 `index.html`, `styles.css`, `js/app.js` (UI and practice logic), `js/audio.js` (synth and
 microphone note detection), `js/render.js` (canvas drawing), `js/midi.js` (MIDI parser),
-`js/songs.js` (built-in songs), `sw.js` (offline cache: bump `VERSION` after changes),
+`js/songs.js` (built-in songs), `js/fx.js` (sound effects and particles), `sw.js` (offline cache: bump `VERSION` after changes),
 `manifest.webmanifest`, `icons/`.
