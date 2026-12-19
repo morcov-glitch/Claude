@@ -662,6 +662,7 @@ $('resBack').onclick = () => { $('results').classList.remove('show'); $('btnBack
 const micCanvas = $('micKeys');
 const mg2 = micCanvas.getContext('2d');
 let micLoopId = 0;
+const micHold = new Map(); // frames in a row each note was heard
 $('btnMicTest').onclick = async () => {
   getCtx();
   $('micModal').classList.add('show');
@@ -673,7 +674,10 @@ $('btnMicTest').onclick = async () => {
     const now = performance.now() / 1000;
     listener.update(now);
     $('micLevel2').style.width = listener.level * 100 + '%';
-    const notes = listener.detectAny(28, 100);
+    const raw = listener.detectAny(28, 100);
+    micHold.forEach((v, m) => { if (!raw.includes(m)) micHold.set(m, 0); });
+    raw.forEach(m => micHold.set(m, (micHold.get(m) || 0) + 1));
+    const notes = raw.filter(m => micHold.get(m) >= 4);
     $('heard').textContent = notes.length ? notes.map(m => noteName(m, true)).join('  ') : '–';
     $('onsetDot').classList.toggle('on', now - listener.lastOnset < 0.15);
     const r = micCanvas.getBoundingClientRect();

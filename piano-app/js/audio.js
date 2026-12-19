@@ -123,6 +123,7 @@ export class Listener {
     this.level = Math.min(1, rms * 8);
 
     this.onsetAn.getFloatFrequencyData(this.oDb);
+    for (let i = 0; i < this.oDb.length; i++) { const v = this.oDb[i]; if (!(v > -160)) this.oDb[i] = -160; }
     const oBin = this.sr / this.onsetAn.fftSize;
     const lo = Math.floor(50 / oBin), hi = Math.min(this.oDb.length - 1, Math.ceil(5000 / oBin));
     let flux = 0;
@@ -159,6 +160,8 @@ export class Listener {
     // ---- spectrum for pitch salience (long window)
     this.pitchAn.getFloatFrequencyData(this.specDb);
     const n = this.specDb.length;
+    // digital silence comes back as -Infinity: clamp so later maths never yields NaN
+    for (let i = 0; i < n; i++) { const v = this.specDb[i]; if (!(v > -160)) this.specDb[i] = -160; }
     // noise floor = median dB in 50..5000 Hz; also the loudest peak
     const b0 = Math.floor(50 / this.binHz), b1 = Math.min(n - 1, Math.floor(5000 / this.binHz));
     const sample = [];
@@ -170,6 +173,18 @@ export class Listener {
     sample.sort((x, y) => x - y);
     this.floorDb = Math.max(sample[sample.length >> 1], -160);
     this.maxDb = mx - this.floorDb;
+    // Background profile: per-bin level of steady sounds in the room (hum, fans,
+    // amplifier noise). It is captured when listening starts (before anyone plays),
+    // falls quickly and rises only very slowly (~1 min), so a constant hum is
+    // background but notes, even ones repeated many times, are not absorbed.
+    if (!this.bg || this.bg.length !== n) this.bg = Float32Array.from(this.specDb);
+    const bg = this.bg, now = this.specDb;
+    for (let i = 0; i < n; i++) {
+      const d = now[i] - bg[i];
+      // a steady sound's level (wobbling within 10 dB) is averaged over ~0.5 s;
+      // big jumps (a piano attack) are absorbed only over ~1 min
+      bg[i] += d * (d > 10 ? 0.0003 : 0.04);
+    }
     this.salCache = new Map();
   }
 
@@ -180,7 +195,7 @@ export class Listener {
     const sp = this.specDb, last = sp.length - 2;
     const lo = Math.max(1, Math.floor(freq / ratio / this.binHz) - 1);
     const hi = Math.min(last, Math.ceil(freq * ratio / this.binHz) + 1);
-    let best = -Infinity;
+    let best = -Infinity, bestI = 0;
     for (let i = lo; i <= hi; i++) {
       const a = sp[i - 1], b = sp[i], c = sp[i + 1];
       if (!(b >= a && b >= c) || b <= best) continue;
@@ -190,9 +205,11 @@ export class Listener {
       const den = a - 2 * b + c;
       const off = den < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den)) : 0;
       const f = (i + off) * this.binHz;
-      if (Math.abs(1200 * Math.log2(f / freq)) <= tolCents) best = b;
+      if (Math.abs(1200 * Math.log2(f / freq)) <= tolCents) { best = b; bestI = i; }
     }
-    return best === -Infinity ? 0 : Math.max(0, best - this.floorDb);
+    if (best === -Infinity) return 0;
+    const ref = Math.max(this.floorDb, this.bg ? this.bg[bestI] + 6 : -200);
+    return Math.max(0, best - ref);
   }
 
   // Harmonic salience of a MIDI note: weighted mean of harmonic peak heights (dB).
@@ -218,13 +235,17 @@ export class Listener {
   isPresent(m, expected = new Set()) {
     if (!this.running) return false;
     const sens = this.sensitivity;
+    if (this.lastRms < 0.0025 / sens) return false; // too quiet to be a piano note
     const s = this.salience(m);
     if (s < 9 / sens) return false;
     const f = midiToFreq(m);
     const fund = this._peak(f, 40), h2 = this._peak(2 * f, 30), h3 = this._peak(3 * f, 30);
     // Odd harmonics must be there: otherwise it's probably the note an octave up.
-    if (f >= 110) { if (fund < 12 / sens) return false; }
-    else if (h2 < 12 / sens || h3 < 9 / sens) return false;
+    if (f >= 140) { if (fund < 12 / sens) return false; }
+    // low notes: speakers barely reproduce the fundamental, so use overtones. The odd
+    // 3rd is required (rules out the octave above); the 2nd or 4th may carry the rest,
+    // so a room hum masking one of them doesn't hide the note.
+    else if (h3 < 9 / sens || Math.max(h2, fund, this._peak(4 * f, 30)) < 12 / sens) return false;
     // must not be far quieter than the loudest thing we hear
     if (Math.max(fund, h2, h3) < this.maxDb - 25) return false;
     // must beat its semitone neighbours (unless they're also expected)
