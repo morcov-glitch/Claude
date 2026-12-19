@@ -21,9 +21,9 @@ No subscription, no account, and it works offline once it's installed.
   register as piano notes.
 
 ## Install on the iPad
-1. Host the folder over HTTPS (the microphone only works on HTTPS). With GitHub Pages:
-   in the repo go to *Settings → Pages*, set *Source: Deploy from a branch*, pick the branch
-   and `/ (root)`, and save. The app is then at `https://<user>.github.io/<repo>/piano-app/`.
+1. Publishing is automatic: `.github/workflows/pages.yml` deploys `piano-app/` to GitHub Pages on
+   every push that changes it. One-time setup: repo *Settings → Pages → Source: GitHub Actions*.
+   The app is then at `https://<user>.github.io/<repo>/`.
 2. On the iPad, open that URL in **Safari**, tap **Share → Add to Home Screen**.
 3. Start it from the home screen icon and allow microphone access when asked.
 

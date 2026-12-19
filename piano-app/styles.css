@@ -233,3 +233,9 @@ button:active, .btn:active { transform: scale(.92); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+.level { font-size: 11px; padding: 2px 8px; border-radius: 99px; letter-spacing: .5px; }
+.level.l1 { background: rgba(70,224,138,.15); color: #46e08a; }
+.level.l2 { background: rgba(255,165,63,.15); color: #ffa53f; }
+.level.l3 { background: rgba(255,111,165,.15); color: #ff6fa5; }
+#filterBar { flex-wrap: wrap; }
+.song-card .del.arm { background: #ff5a6e; color: #fff; font-weight: 700; }

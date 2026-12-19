@@ -66,7 +66,8 @@ document.addEventListener('pointerdown', (e) => {
   }
 }, true);
 
-const allSongs = () => [...BUILTIN_SONGS.map(compileBuiltin), ...imported];
+const BUILTINS = BUILTIN_SONGS.map(compileBuiltin).sort((a, b) => a.level - b.level);
+const allSongs = () => [...BUILTINS, ...imported];
 
 function toast(msg, ms = 2600) {
   const t = $('toast');
@@ -79,7 +80,14 @@ function toast(msg, ms = 2600) {
 function starsHtml(n) {
   return '<span class="stars">' + [1, 2, 3].map(i => i <= n ? '<span class="gold">★</span>' : '<span class="off">★</span>').join('') + '</span>';
 }
-const EMOJI = { 'scale-c': '🎹', 'ode-to-joy': '🎉', twinkle: '⭐', 'jingle-bells': '🔔', saints: '🎺', lullaby: '🌙', 'minuet-g': '💃', 'fur-elise': '🌸' };
+const EMOJI = { 'scale-c': '🎹', 'ode-to-joy': '🎉', twinkle: '⭐', 'jingle-bells': '🔔', saints: '🎺', lullaby: '🌙', 'minuet-g': '💃', 'fur-elise': '🌸',
+  'mary-lamb': '🐑', 'frere-jacques': '🔔', 'row-boat': '🚣', 'london-bridge': '🌉', 'happy-birthday': '🎂', 'silent-night': '🕯️',
+  'merry-christmas': '🎄', 'amazing-grace': '🕊️', greensleeves: '🍀', 'canon-d': '💐', 'mountain-king': '👹', 'bach-prelude': '🎼', gymnopedie: '🌊' };
+const LEVELS = ['', 'Easy', 'Medium', 'Harder'];
+function levelHtml(n) {
+  if (!n) return '<span class="tag">MIDI</span>';
+  return `<span class="level l${n}">${'●'.repeat(n)}${'○'.repeat(3 - n)} ${LEVELS[n]}</span>`;
+}
 const ACCENTS = ['#3fb4ff', '#ffa53f', '#ff6fa5', '#b48cff', '#46e08a', '#ffd23f'];
 const GREETINGS = ['Hi! Ready to play?', 'Pick a song! 🎶', "Let's make music!", 'Practice makes perfect ✨', 'I love this one!', 'Tweet tweet! 🐦'];
 
@@ -92,7 +100,7 @@ let filter = 'all';
 function renderLibrary() {
   const grid = $('songGrid');
   grid.innerHTML = '';
-  const songs = allSongs().filter(s => filter === 'all' || s.source === filter);
+  const songs = allSongs().filter(s => filter === 'all' || (filter === 'midi' ? s.source === 'midi' : s.cat === filter));
   if (!songs.length) {
     grid.innerHTML = '<p class="muted">No songs here yet — tap <b>Import MIDI</b> to add your own.</p>';
   }
@@ -108,7 +116,7 @@ function renderLibrary() {
       <span class="emoji">${EMOJI[s.id] || '🎵'}</span>
       <h3></h3><div class="by"></div>
       <div class="meta">${starsHtml(p.stars || 0)}
-        <span><span class="tag">${s.source === 'midi' ? 'MIDI' : 'built-in'}</span> ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}</span>
+        <span>${levelHtml(s.level)} ${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}</span>
       </div>`;
     card.querySelector('h3').textContent = s.title;
     card.querySelector('.by').textContent = s.composer + (p.plays ? ` · played ${p.plays}×` : '');
@@ -117,7 +125,12 @@ function renderLibrary() {
       del.className = 'del'; del.textContent = '✕'; del.title = 'Delete';
       del.onclick = (e) => {
         e.stopPropagation();
-        if (!confirm(`Delete "${s.title}"?`)) return;
+        // two-tap confirm (browser confirm() dialogs are blocked in some embeds)
+        if (!del.classList.contains('arm')) {
+          del.classList.add('arm'); del.textContent = 'Delete?';
+          setTimeout(() => { del.classList.remove('arm'); del.textContent = '✕'; }, 2500);
+          return;
+        }
         sfx.boop();
         imported = imported.filter(x => x.id !== s.id);
         LS.set('pn.songs', imported);

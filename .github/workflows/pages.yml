@@ -1,0 +1,35 @@
+# Publishes the PianoNest app (piano-app/) to GitHub Pages on every push that changes it.
+# One-time setup: repo Settings -> Pages -> Source: "GitHub Actions".
+name: Publish PianoNest to GitHub Pages
+
+on:
+  push:
+    branches: [claude/bold-heisenberg-deugy3, claude/brave-babbage-vvaluh]
+    paths: ['piano-app/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp offline cache version with the commit
+        run: sed -i "s/const VERSION = '[^']*';/const VERSION = 'pianonest-${GITHUB_SHA::8}';/" piano-app/sw.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: piano-app
+      - id: deployment
+        uses: actions/deploy-pages@v4

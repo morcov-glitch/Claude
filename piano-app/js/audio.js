@@ -178,11 +178,19 @@ export class Listener {
   _peak(freq, tolCents = 35) {
     const ratio = Math.pow(2, tolCents / 1200);
     const sp = this.specDb, last = sp.length - 2;
-    const lo = Math.max(1, Math.floor(freq / ratio / this.binHz));
-    const hi = Math.min(last, Math.ceil(freq * ratio / this.binHz));
+    const lo = Math.max(1, Math.floor(freq / ratio / this.binHz) - 1);
+    const hi = Math.min(last, Math.ceil(freq * ratio / this.binHz) + 1);
     let best = -Infinity;
     for (let i = lo; i <= hi; i++) {
-      if (sp[i] >= sp[i - 1] && sp[i] >= sp[i + 1] && sp[i] > best) best = sp[i];
+      const a = sp[i - 1], b = sp[i], c = sp[i + 1];
+      if (!(b >= a && b >= c) || b <= best) continue;
+      // parabolic interpolation gives the peak's true frequency between bins;
+      // it must lie within the tolerance (bins are ~6 Hz wide, a semitone at
+      // 110 Hz is only ~6.5 Hz, so a whole-bin test would confuse neighbours)
+      const den = a - 2 * b + c;
+      const off = den < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den)) : 0;
+      const f = (i + off) * this.binHz;
+      if (Math.abs(1200 * Math.log2(f / freq)) <= tolCents) best = b;
     }
     return best === -Infinity ? 0 : Math.max(0, best - this.floorDb);
   }
